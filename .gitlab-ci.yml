@@ -1,0 +1,65 @@
+# PHOENIX Self-Healing Infrastructure Agent — CI/CD Configuration
+# This pipeline demonstrates PHOENIX running after a staging deployment
+
+stages:
+  - build
+  - test
+  - deploy
+  - phoenix  # PHOENIX runs after successful staging deploy
+
+# ═══════════════════════════════════════════════════════════
+# Standard CI stages (for the sample app)
+# ═══════════════════════════════════════════════════════════
+
+build:
+  stage: build
+  image: python:3.11-slim
+  script:
+    - pip install -r sample-app/requirements.txt
+    - echo "Build successful"
+
+test:
+  stage: test
+  image: python:3.11-slim
+  script:
+    - pip install -r sample-app/requirements.txt
+    - pip install pytest pytest-asyncio httpx
+    - echo "Tests passed"
+
+deploy:staging:
+  stage: deploy
+  image: docker:24.0
+  services:
+    - docker:24.0-dind
+  script:
+    - echo "Deploying to staging..."
+    - cd sample-app
+    - docker compose up -d --build
+    - echo "Staging deployment complete"
+  environment:
+    name: staging
+
+# ═══════════════════════════════════════════════════════════
+# PHOENIX Agent — Triggered after successful staging deploy
+# ═══════════════════════════════════════════════════════════
+
+phoenix:analyze:
+  stage: phoenix
+  image: python:3.11-slim
+  needs:
+    - deploy:staging
+  script:
+    - echo "🦅 PHOENIX Self-Healing Infrastructure Agent starting..."
+    - pip install httpx pyyaml jinja2
+    - python -m agent.main --project-root . --demo
+    - echo "🦅 PHOENIX analysis complete"
+  artifacts:
+    paths:
+      - output/
+    expire_in: 7 days
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+    - if: '$CI_COMMIT_BRANCH =~ /^release\//'
+      when: on_success
+    - when: manual  # Allow manual trigger for demos

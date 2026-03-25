@@ -1,0 +1,10 @@
+{# PHOENIX: Retry with exponential backoff for Python #}
+from tenacity import retry, stop_after_attempt, wait_exponential
+
+@retry(
+    stop=stop_after_attempt({{ max_retries }}),
+    wait=wait_exponential(multiplier=1, min={{ min_wait_s }}, max={{ max_wait_s }})
+)
+async def {{ function_name }}({{ function_args }}):
+    """PHOENIX-hardened: retry with exponential backoff."""
+    return await _original_{{ function_name }}({{ function_args }})

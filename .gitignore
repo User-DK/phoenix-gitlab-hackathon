@@ -1,0 +1,6 @@
+**/dump/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.env
+*.egg-info/

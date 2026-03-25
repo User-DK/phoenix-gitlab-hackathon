@@ -1,0 +1,18 @@
+# Chaos infrastructure — Toxiproxy sidecar for PHOENIX
+# This runs alongside the sample app for chaos injection
+
+version: "3.8"
+
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    ports:
+      - "8474:8474"    # Toxiproxy management API
+      - "18001:18001"  # Proxy → payment-gateway
+      - "18002:18002"  # Proxy → notification-service
+    networks:
+      - phoenix-chaos-net
+
+networks:
+  phoenix-chaos-net:
+    driver: bridge

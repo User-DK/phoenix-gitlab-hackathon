@@ -1,0 +1,49 @@
+# PHOENIX Self-Healing Infrastructure Agent Configuration
+# Add this file to your project root to enable PHOENIX
+
+phoenix:
+  trigger:
+    type: pipeline_job_success
+    job: "deploy:staging"
+    branches:
+      - main
+      - "release/*"
+
+  # Chaos scenarios to run after each deployment
+  chaos:
+    scenarios:
+      - latency_spike        # Inject 3-5s latency on downstream calls
+      - service_kill          # Kill a downstream dependency
+      - intermittent_errors   # 30% of requests return 500
+    latency_ms: 5000
+    kill_duration_seconds: 30
+    intermittent_error_rate: 0.3
+    sandbox_namespace: "staging-chaos"
+
+  # What counts as "acceptable" behavior under chaos
+  thresholds:
+    max_acceptable_error_rate: 0.20    # 20% error rate under chaos
+    recovery_window_seconds: 30         # Service should recover in 30s
+    timeout_budget_ms: 8000             # Max timeout for any call
+
+  # Framework detection
+  frameworks:
+    detect_auto: true
+    # override: python-fastapi
+
+  # Green sustainability metrics
+  green_metrics:
+    enabled: true
+    daily_request_volume: 50000
+    avg_request_cpu_ms: 12
+    grid_carbon_intensity_gco2_per_kwh: 475  # Configurable by region
+
+  # MR output configuration
+  output:
+    assignee: "@lead-engineer"
+    labels:
+      - "phoenix"
+      - "resilience"
+      - "auto-generated"
+    auto_merge: false  # PHOENIX never auto-merges
+    # notify_slack: "#engineering-alerts"  # Optional

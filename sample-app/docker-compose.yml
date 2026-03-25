@@ -1,0 +1,110 @@
+# Docker Compose for PHOENIX Sample Vulnerable Microservices
+# This sets up the services + Toxiproxy for chaos injection
+
+version: "3.8"
+
+services:
+  # === APPLICATION SERVICES ===
+  
+  payment-service:
+    build:
+      context: ./payment_service
+      dockerfile: ../Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      # Route through Toxiproxy for chaos injection
+      - PAYMENT_GATEWAY_URL=http://toxiproxy:18001
+      - NOTIFICATION_SERVICE_URL=http://toxiproxy:18002
+    depends_on:
+      - toxiproxy
+      - payment-gateway
+      - notification-service
+    networks:
+      - phoenix-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  payment-gateway:
+    build:
+      context: ./payment_gateway
+      dockerfile: ../Dockerfile
+    ports:
+      - "8001:8001"
+    command: uvicorn main:app --host 0.0.0.0 --port 8001
+    networks:
+      - phoenix-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  notification-service:
+    build:
+      context: ./notification_service
+      dockerfile: ../Dockerfile
+    ports:
+      - "8002:8002"
+    command: uvicorn main:app --host 0.0.0.0 --port 8002
+    networks:
+      - phoenix-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # === CHAOS INFRASTRUCTURE ===
+  
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    ports:
+      - "8474:8474"    # Toxiproxy API
+      - "18001:18001"  # Proxy for payment-gateway
+      - "18002:18002"  # Proxy for notification-service
+    networks:
+      - phoenix-net
+
+  # === TOXIPROXY SETUP ===
+  # Initializes proxy routes after Toxiproxy is ready
+  toxiproxy-setup:
+    image: curlimages/curl:latest
+    depends_on:
+      toxiproxy:
+        condition: service_started
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        echo "Waiting for Toxiproxy to be ready..."
+        sleep 3
+        echo "Creating proxy: payment-gateway"
+        curl -s -X POST http://toxiproxy:8474/proxies \
+          -H 'Content-Type: application/json' \
+          -d '{
+            "name": "payment-gateway",
+            "listen": "0.0.0.0:18001",
+            "upstream": "payment-gateway:8001"
+          }'
+        echo ""
+        echo "Creating proxy: notification-service"
+        curl -s -X POST http://toxiproxy:8474/proxies \
+          -H 'Content-Type: application/json' \
+          -d '{
+            "name": "notification-service",
+            "listen": "0.0.0.0:18002",
+            "upstream": "notification-service:8002"
+          }'
+        echo ""
+        echo "Toxiproxy routes configured!"
+        curl -s http://toxiproxy:8474/proxies | python3 -m json.tool 2>/dev/null || true
+    networks:
+      - phoenix-net
+
+networks:
+  phoenix-net:
+    driver: bridge

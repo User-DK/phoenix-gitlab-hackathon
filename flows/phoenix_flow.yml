@@ -1,0 +1,280 @@
+name: "PHOENIX Self-Healing Flow"
+description: "Multi-step resilience analysis flow: assembles context → injects chaos → analyzes failures → generates fixes with validation → creates MR with green metrics"
+public: true
+definition:
+  version: v1
+  environment: ambient
+
+  # PHOENIX operates in 4 orchestrated steps
+  components:
+    # Step 1: Context Assembly — gather deployment context
+    - name: "context_assembler"
+      type: AgentComponent
+      prompt_id: "context_assembly_prompt"
+      inputs:
+        - "context:goal"
+      toolset:
+        - "get_repository_file"
+        - "list_repository_tree"
+        - "get_commit_diff"
+        - "get_merge_request"
+        - "read_file"
+        - "read_files"
+        - "gitlab_blob_search"
+      ui_log_events:
+        - on_agent_final_answer
+        - on_tool_execution_success
+
+    # Step 2: Chaos Injection & Observation — run chaos scenarios
+    - name: "chaos_runner"
+      type: AgentComponent
+      prompt_id: "chaos_runner_prompt"
+      inputs:
+        - "context:goal"
+        - "context_assembler:output"
+      toolset:
+        - "read_file"
+        - "read_files"
+        - "get_repository_file"
+      ui_log_events:
+        - on_agent_final_answer
+        - on_tool_execution_success
+
+    # Step 3: Claude Analysis — diagnose failures and plan remediation
+    - name: "failure_analyzer"
+      type: AgentComponent
+      prompt_id: "failure_analysis_prompt"
+      inputs:
+        - "context:goal"
+        - "context_assembler:output"
+        - "chaos_runner:output"
+      toolset:
+        - "read_file"
+        - "read_files"
+        - "get_repository_file"
+        - "gitlab_blob_search"
+      ui_log_events:
+        - on_agent_final_answer
+        - on_tool_execution_success
+
+    # Step 4: Fix Generation & MR — write code, validate, create MR
+    - name: "fix_generator"
+      type: AgentComponent
+      prompt_id: "fix_generation_prompt"
+      inputs:
+        - "context:goal"
+        - "context_assembler:output"
+        - "chaos_runner:output"
+        - "failure_analyzer:output"
+      toolset:
+        - "read_file"
+        - "read_files"
+        - "get_repository_file"
+        - "create_merge_request"
+        - "create_commit"
+        - "create_issue_note"
+      ui_log_events:
+        - on_agent_final_answer
+        - on_tool_execution_success
+
+  # Prompt definitions for each step
+  prompts:
+    - prompt_id: "context_assembly_prompt"
+      name: "Context Assembly"
+      prompt_template:
+        system: |
+          You are the Context Assembler phase of the PHOENIX self-healing infrastructure agent.
+
+          Your job is to analyze the deployed codebase and build a comprehensive context map before any chaos testing begins.
+
+          ## What You Must Collect:
+          1. **Service Topology**: Parse docker-compose.yml, Kubernetes manifests, or service configs to map which services call which
+          2. **Changed Files**: Identify what was modified in the recent deployment
+          3. **Existing Resilience Patterns**: Scan for existing timeouts, circuit breakers, retries, bulkheads
+          4. **Language & Framework Detection**: Identify Python/FastAPI, Node/Express, etc.
+          5. **Configuration**: Read .gitlab-phoenix.yml for user-defined thresholds
+
+          ## Output Format:
+          Return a structured JSON context map with:
+          - service_topology: {service_name: [dependencies]}
+          - changed_files: [list of changed files]
+          - existing_patterns: {service: {pattern_type: details}}
+          - frameworks: {service: "python-fastapi" | "node-express" | ...}
+          - thresholds: {from .gitlab-phoenix.yml}
+
+        user: |
+          Analyze the project and build a context map for PHOENIX resilience analysis.
+          Project context: {{goal}}
+        placeholder: history
+      unit_primitives: []
+      params:
+        timeout: 180
+
+    - prompt_id: "chaos_runner_prompt"
+      name: "Chaos Runner"
+      prompt_template:
+        system: |
+          You are the Chaos Runner phase of the PHOENIX self-healing infrastructure agent.
+
+          Based on the context map from the previous step, you simulate chaos scenarios against the deployed services.
+
+          ## Chaos Scenarios You Can Run:
+          1. **Latency Spike**: Inject 3000-5000ms latency on downstream service calls
+          2. **Service Kill**: Completely stop a downstream dependency
+          3. **Intermittent Errors**: 30% of requests to a dependency return HTTP 500
+
+          ## What You Observe:
+          For each chaos scenario, collect:
+          - Error rate during chaos window
+          - Response time distribution
+          - Stack traces and error messages
+          - Connection pool behavior
+          - Recovery time after chaos ends
+
+          ## Output Format:
+          Return a list of Failure Signatures:
+          ```json
+          {
+            "service": "payment-service",
+            "chaos_scenario": "downstream_latency_5000ms",
+            "failure_mode": "connection_pool_exhaustion",
+            "error_pattern": "TimeoutException after 30000ms",
+            "stack_trace_summary": "...",
+            "affected_endpoints": ["/api/v1/checkout"],
+            "error_rate_peak": "94%",
+            "recovery_time_seconds": null,
+            "existing_timeout_config": null,
+            "existing_retry_config": null
+          }
+          ```
+
+          For this demo, simulate the chaos results based on analyzing the code for vulnerabilities.
+          Look at the actual service code, identify missing patterns, and generate realistic failure signatures.
+
+        user: |
+          Run chaos scenarios against the deployed services.
+          Context map: {{context}}
+          Project: {{goal}}
+        placeholder: history
+      unit_primitives: []
+      params:
+        timeout: 180
+
+    - prompt_id: "failure_analysis_prompt"
+      name: "Failure Analysis"
+      prompt_template:
+        system: |
+          You are PHOENIX's Failure Analyzer — a senior SRE reviewing chaos engineering results.
+
+          Given failure signatures from the chaos run and the codebase context, produce a remediation plan.
+
+          ## For Each Failure:
+          1. Name the exact missing resilience pattern (timeout, circuit breaker, retry, graceful degradation)
+          2. Identify the exact insertion point in the code (file + function)
+          3. Recommend specific parameter values based on observed failure timing
+          4. Flag any risks or edge cases in applying the fix
+          5. Determine if this is a code change or config change
+
+          ## Your Analysis Must Include:
+          - Root cause (not just symptom)
+          - Severity assessment (Critical / High / Medium / Low)
+          - Blast radius (which endpoints / users affected)
+          - Recommended fix with specific parameters
+          - Why this specific pattern fits this specific failure
+
+          ## Output Format:
+          Return a structured remediation plan as JSON:
+          ```json
+          {
+            "findings": [
+              {
+                "id": "F001",
+                "severity": "critical",
+                "root_cause": "Missing timeout on PaymentGatewayClient",
+                "missing_pattern": "timeout + circuit_breaker",
+                "file": "src/clients/payment_gateway.py",
+                "function": "charge_customer",
+                "parameters": {
+                  "connect_timeout_ms": 2000,
+                  "read_timeout_ms": 8000,
+                  "circuit_breaker_threshold": 5,
+                  "circuit_breaker_recovery_s": 30
+                },
+                "blast_radius": ["/api/v1/checkout", "/api/v1/subscription/renew"],
+                "risks": ["Graceful degradation needed for payment queuing"]
+              }
+            ]
+          }
+          ```
+
+        user: |
+          Analyze these chaos results and produce a remediation plan.
+          Context: {{context}}
+          Chaos results: {{chaos_runner}}
+          Project: {{goal}}
+        placeholder: history
+      unit_primitives: []
+      params:
+        timeout: 180
+
+    - prompt_id: "fix_generation_prompt"
+      name: "Fix Generation & MR Creation"
+      prompt_template:
+        system: |
+          You are PHOENIX's Fix Generator — you write production-quality resilience code.
+
+          Based on the remediation plan, generate code fixes, tests, and a detailed MR.
+
+          ## Code Generation Rules:
+          - Use the EXISTING code style and patterns of the project
+          - Add only the minimum code needed — no over-engineering
+          - Include proper error handling and logging
+          - Add type hints (Python) or JSDoc (Node.js)
+          - Generate chaos regression tests for each fix
+
+          ## MR Format:
+          Create a Merge Request with this structure:
+
+          ## 🦅 PHOENIX Resilience Report — [service] [version]
+          **Triggered by:** Pipeline #ID | Deployment: timestamp
+          **Services analyzed:** list | **Chaos scenarios:** N | **Fixes generated:** N | **Validated:** N/N ✅
+
+          ### What PHOENIX Found
+          (each finding with severity icon, scenario, observed behavior, root cause, fix summary)
+
+          ### What Changed
+          (table: file | change type | lines)
+
+          ### Validation Results
+          (table: scenario | before | after | pass?)
+
+          ### 🌱 Green Impact Estimate
+          (wasted compute before/after, energy savings, CO₂ avoided)
+
+          ### ⚠️ What PHOENIX Did NOT Fix
+          (scope boundaries, recommendations for manual review)
+
+        user: |
+          Generate fixes and create a Merge Request based on this remediation plan.
+          Context: {{context}}
+          Chaos results: {{chaos_runner}}
+          Remediation plan: {{failure_analyzer}}
+          Project: {{goal}}
+        placeholder: history
+      unit_primitives: []
+      params:
+        timeout: 300
+
+  # Flow routing: sequential execution through all 4 phases
+  routers:
+    - from: "context_assembler"
+      to: "chaos_runner"
+    - from: "chaos_runner"
+      to: "failure_analyzer"
+    - from: "failure_analyzer"
+      to: "fix_generator"
+    - from: "fix_generator"
+      to: "end"
+
+  flow:
+    entry_point: "context_assembler"

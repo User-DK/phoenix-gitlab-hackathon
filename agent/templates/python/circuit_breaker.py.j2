@@ -1,0 +1,33 @@
+{# PHOENIX: Circuit Breaker + Timeout template for Python/FastAPI #}
+from tenacity import retry, stop_after_attempt, wait_exponential
+from circuitbreaker import circuit, CircuitBreakerOpen
+import httpx
+
+# PHOENIX: Timeout configuration
+PHOENIX_TIMEOUT = httpx.Timeout(
+    connect={{ connect_timeout_s }},
+    read={{ read_timeout_s }},
+    write={{ write_timeout_s }}
+)
+
+@circuit(failure_threshold={{ failure_threshold }}, recovery_timeout={{ recovery_timeout_s }})
+@retry(
+    stop=stop_after_attempt({{ max_retries }}),
+    wait=wait_exponential(multiplier=1, min=1, max=10)
+)
+async def {{ function_name }}({{ function_args }}):
+    """PHOENIX-hardened: circuit breaker + timeout + retry."""
+    try:
+        response = await http_client.post(
+            f"{{ endpoint_url }}",
+            json={{ request_body }},
+            timeout=PHOENIX_TIMEOUT
+        )
+        response.raise_for_status()
+        return response.json()
+    except httpx.TimeoutException:
+        logger.warning("Downstream timeout", extra={"service": "{{ service_name }}"})
+        raise  # Let circuit breaker count this
+    except CircuitBreakerOpen:
+        logger.warning("Circuit breaker OPEN for {{ service_name }}")
+        return {{ fallback_response }}

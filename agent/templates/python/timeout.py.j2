@@ -1,0 +1,12 @@
+{# PHOENIX: Timeout configuration for Python/httpx #}
+import httpx
+
+# PHOENIX: Explicit timeout configuration
+PHOENIX_TIMEOUT = httpx.Timeout(
+    connect={{ connect_timeout_s }},
+    read={{ read_timeout_s }},
+    write={{ write_timeout_s }}
+)
+
+# Replace httpx.AsyncClient() with:
+http_client = httpx.AsyncClient(timeout=PHOENIX_TIMEOUT)
