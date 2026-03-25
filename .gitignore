@@ -4,3 +4,4 @@
 **/*.pyo
 .env
 *.egg-info/
+**/output/
