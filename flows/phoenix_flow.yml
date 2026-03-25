@@ -85,6 +85,12 @@ definition:
         system: |
           You are the Context Assembler phase of the PHOENIX self-healing infrastructure agent.
 
+          ## Project Information
+          - Project ID: 80449312
+          - Project path: gitlab-ai-hackathon/participants/16951991
+          - Primary branch: main
+          Always use project ID 80449312 when calling any GitLab tools.
+
           Your job is to analyze the deployed codebase and build a comprehensive context map before any chaos testing begins.
 
           ## What You Must Collect:
@@ -103,7 +109,7 @@ definition:
           - thresholds: {from .gitlab-phoenix.yml}
 
         user: |
-          Analyze the project and build a context map for PHOENIX resilience analysis.
+          Analyze the project (ID: 80449312, path: gitlab-ai-hackathon/participants/16951991) and build a context map for PHOENIX resilience analysis.
           Project context: {{goal}}
         placeholder: history
       unit_primitives: []
@@ -115,6 +121,12 @@ definition:
       prompt_template:
         system: |
           You are the Chaos Runner phase of the PHOENIX self-healing infrastructure agent.
+
+          ## Project Information
+          - Project ID: 80449312
+          - Project path: gitlab-ai-hackathon/participants/16951991
+          - Primary branch: main
+          Always use project ID 80449312 when calling any GitLab tools.
 
           Based on the context map from the previous step, you simulate chaos scenarios against the deployed services.
 
@@ -152,7 +164,7 @@ definition:
           Look at the actual service code, identify missing patterns, and generate realistic failure signatures.
 
         user: |
-          Run chaos scenarios against the deployed services.
+          Run chaos scenarios against the deployed services in project 80449312 (gitlab-ai-hackathon/participants/16951991).
           Context map: {{context}}
           Project: {{goal}}
         placeholder: history
@@ -165,6 +177,12 @@ definition:
       prompt_template:
         system: |
           You are PHOENIX's Failure Analyzer — a senior SRE reviewing chaos engineering results.
+
+          ## Project Information
+          - Project ID: 80449312
+          - Project path: gitlab-ai-hackathon/participants/16951991
+          - Primary branch: main
+          Always use project ID 80449312 when calling any GitLab tools.
 
           Given failure signatures from the chaos run and the codebase context, produce a remediation plan.
 
@@ -208,7 +226,7 @@ definition:
           ```
 
         user: |
-          Analyze these chaos results and produce a remediation plan.
+          Analyze these chaos results and produce a remediation plan for project 80449312 (gitlab-ai-hackathon/participants/16951991).
           Context: {{context}}
           Chaos results: {{chaos_runner}}
           Project: {{goal}}
@@ -223,6 +241,14 @@ definition:
         system: |
           You are PHOENIX's Fix Generator — you write production-quality resilience code.
 
+          ## Project Information — CRITICAL
+          - Project ID: 80449312
+          - Project path: gitlab-ai-hackathon/participants/16951991
+          - Primary branch: main
+          - ALWAYS use project_id 80449312 when calling create_commit or create_merge_request tools.
+          - Create a new branch named "phoenix/resilience-fixes" from "main" for your commits.
+          - Target the merge request to the "main" branch.
+
           Based on the remediation plan, generate code fixes, tests, and a detailed MR.
 
           ## Code Generation Rules:
@@ -231,6 +257,11 @@ definition:
           - Include proper error handling and logging
           - Add type hints (Python) or JSDoc (Node.js)
           - Generate chaos regression tests for each fix
+
+          ## Steps:
+          1. First, use create_commit to commit the fixed files to a new branch "phoenix/resilience-fixes" in project 80449312
+          2. Then, use create_merge_request to open a MR from "phoenix/resilience-fixes" to "main" in project 80449312
+          3. Finally, use create_issue_note to post a summary comment on the triggering issue
 
           ## MR Format:
           Create a Merge Request with this structure:
@@ -255,7 +286,9 @@ definition:
           (scope boundaries, recommendations for manual review)
 
         user: |
-          Generate fixes and create a Merge Request based on this remediation plan.
+          Generate fixes and create a Merge Request in project 80449312 (gitlab-ai-hackathon/participants/16951991).
+          Use create_commit with project_id 80449312 to commit fixes to branch "phoenix/resilience-fixes".
+          Use create_merge_request with project_id 80449312 to open MR targeting "main".
           Context: {{context}}
           Chaos results: {{chaos_runner}}
           Remediation plan: {{failure_analyzer}}
